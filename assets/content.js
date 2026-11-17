@@ -17,6 +17,16 @@
     if (!r.ok) throw new Error("HTTP " + r.status);
     return r.json();
   }
+  /* Polite status line for filter results. The card containers themselves
+     are not live regions: that made screen readers re-read every card on
+     each filter click. */
+  function statusFor(container) {
+    var s = el("p", "visually-hidden");
+    s.setAttribute("role", "status");
+    container.parentNode.insertBefore(s, container);
+    return s;
+  }
+  function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
   function setPills(pills, active) {
     pills.forEach(function (x) {
       var on = x === active;
@@ -32,8 +42,16 @@
 
   async function initBlog(container) {
     var posts;
+    var status = statusFor(container);
+    container.setAttribute("aria-busy", "true");
+    container.appendChild(emptyState("Loading posts…"));
     try { posts = await fetchJSON("/api/posts"); }
-    catch (e) { container.appendChild(emptyState("Posts are unavailable right now. Please try again later.")); return; }
+    catch (e) {
+      container.innerHTML = "";
+      container.appendChild(emptyState("Posts are unavailable right now. Please try again later."));
+      return;
+    }
+    finally { container.removeAttribute("aria-busy"); }
 
     var pills = Array.prototype.slice.call(
       document.querySelectorAll('[aria-label="Filter posts by category"] button')
@@ -43,15 +61,16 @@
     function render() {
       container.innerHTML = "";
       var list = current === "All posts" ? posts : posts.filter(function (p) { return p.category === current; });
-      if (!list.length) { container.appendChild(emptyState("No posts in this category yet.")); return; }
+      if (!list.length) { container.appendChild(emptyState("No posts in this category yet.")); return list; }
       list.forEach(function (p) { container.appendChild(renderBlogCard(p)); });
+      return list;
     }
 
     pills.forEach(function (b) {
       b.addEventListener("click", function () {
         setPills(pills, b);
         current = b.textContent.trim();
-        render();
+        status.textContent = current + ": " + plural(render().length, "post", "posts") + ".";
       });
     });
     render();
@@ -124,8 +143,16 @@
 
   async function initGallery(grid) {
     var assets;
+    var status = statusFor(grid);
+    grid.setAttribute("aria-busy", "true");
+    grid.appendChild(emptyState("Loading the gallery…"));
     try { assets = await fetchJSON("/api/assets"); }
-    catch (e) { grid.appendChild(emptyState("The gallery is unavailable right now. Please try again later.")); return; }
+    catch (e) {
+      grid.innerHTML = "";
+      grid.appendChild(emptyState("The gallery is unavailable right now. Please try again later."));
+      return;
+    }
+    finally { grid.removeAttribute("aria-busy"); }
 
     var pills = Array.prototype.slice.call(
       document.querySelectorAll('[aria-label="Filter gallery"] button')
@@ -137,15 +164,16 @@
       var list = assets;
       if (current === "Photos") list = assets.filter(function (a) { return a.kind === "image"; });
       else if (current === "Videos") list = assets.filter(function (a) { return a.kind === "video"; });
-      if (!list.length) { grid.appendChild(emptyState("Nothing here yet — check back soon.")); return; }
+      if (!list.length) { grid.appendChild(emptyState("Nothing here yet — check back soon.")); return list; }
       list.forEach(function (a) { grid.appendChild(renderGalleryItem(a)); });
+      return list;
     }
 
     pills.forEach(function (b) {
       b.addEventListener("click", function () {
         setPills(pills, b);
         current = b.textContent.trim();
-        render();
+        status.textContent = current + ": " + plural(render().length, "item", "items") + ".";
       });
     });
     render();

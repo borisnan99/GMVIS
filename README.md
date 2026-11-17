@@ -47,7 +47,7 @@ Then open `http://localhost:8080` in your browser.
 
 The public site is static, but blog posts and gallery media (images **and** videos) are managed through a login-protected admin portal at **`/admin.html`** and stored by a small backend API.
 
-> ⚠️ **Before deploying:** set a strong `ADMIN_PASSWORD` and a long random `SESSION_SECRET`. The defaults are for local development only — production values are SealedSecrets generated per [`docs/deployment-runbook.md`](docs/deployment-runbook.md).
+> ⚠️ **Before deploying:** set a strong `ADMIN_PASSWORD` and a long random `SESSION_SECRET`. The defaults are for local development only (with `NODE_ENV=production` the server refuses to start without both) — production values are SealedSecrets generated per [`docs/deployment-runbook.md`](docs/deployment-runbook.md).
 
 **Architecture**
 

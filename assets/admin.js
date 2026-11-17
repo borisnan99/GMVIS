@@ -26,6 +26,13 @@
     if (!res.ok) {
       var err = new Error((data && data.error) || ("Request failed (" + res.status + ")"));
       err.status = res.status;
+      /* The 12 h session cookie expired mid-edit: say so and return to the
+         sign-in form instead of showing a bare "Unauthorized". Unsaved form
+         contents stay in the (hidden) editor until the next sign-in. */
+      if (res.status === 401 && path !== "/api/login") {
+        err.message = "Your session has expired. Please sign in again.";
+        sessionExpired(err.message);
+      }
       throw err;
     }
     return data;
@@ -59,6 +66,13 @@
     dashView.hidden = true;
     logoutBtn.hidden = true;
     var pw = $("#admin-pw"); if (pw) pw.focus();
+  }
+  function sessionExpired(msg) {
+    if (loginView.hidden) {
+      showLogin();
+      $("#login-error").textContent = msg;
+      showStatus(msg, "error");
+    }
   }
   function showDash() {
     loginView.hidden = true;
@@ -183,7 +197,15 @@
     $("#post-form-title").textContent = p ? "Edit post" : "New post";
     $("#post-id").value = p ? p.id : "";
     $("#post-title").value = p ? p.title : "";
-    $("#post-category").value = p ? p.category : "Member voices";
+    var catSel = $("#post-category");
+    /* Keep a category that is not in the list (renamed or legacy) instead of
+       silently blanking it, which the server would turn into "Member voices". */
+    if (p && p.category && !Array.prototype.some.call(catSel.options, function (o) { return o.value === p.category; })) {
+      var extra = document.createElement("option");
+      extra.textContent = p.category;
+      catSel.appendChild(extra);
+    }
+    catSel.value = p ? p.category : "Member voices";
     $("#post-author").value = p ? p.author : "";
     $("#post-excerpt").value = p ? p.excerpt : "";
     $("#post-body").value = p ? p.body : "";
@@ -247,6 +269,9 @@
   }
 
   function renderAssetCard(a) {
+    /* Name controls after something a screen-reader user can recognise,
+       not the database id. */
+    var name = a.title || a.originalName || (a.kind + " " + a.id);
     var card = el("div", "media-card");
     var thumb = el("div", "thumb");
     if (a.kind === "image") {
@@ -266,19 +291,19 @@
     var ed = el("div", "media-edit");
     var ti = document.createElement("input");
     ti.className = "input"; ti.value = a.title || ""; ti.placeholder = "Title";
-    ti.setAttribute("aria-label", "Title for " + a.kind + " " + a.id);
+    ti.setAttribute("aria-label", "Title for " + a.kind + ": " + name);
     var ci = document.createElement("input");
     ci.className = "input"; ci.value = a.caption || ""; ci.placeholder = "Caption / alt text";
-    ci.setAttribute("aria-label", "Caption for " + a.kind + " " + a.id);
+    ci.setAttribute("aria-label", "Caption for " + a.kind + ": " + name);
     ed.appendChild(ti); ed.appendChild(ci);
     body.appendChild(ed);
 
     var actions = el("div", "row-actions");
     var save = btn("Save", "btn btn-sm");
-    save.setAttribute("aria-label", "Save details for " + a.kind + " " + a.id);
+    save.setAttribute("aria-label", "Save details for " + a.kind + ": " + name);
     save.addEventListener("click", function () { saveAsset(a, ti.value, ci.value); });
     var del = btn("Delete", "btn btn-sm btn-danger");
-    del.setAttribute("aria-label", "Delete " + a.kind + " " + a.id);
+    del.setAttribute("aria-label", "Delete " + a.kind + ": " + name);
     del.addEventListener("click", function () { deleteAsset(a); });
     actions.appendChild(save); actions.appendChild(del);
     body.appendChild(actions);
@@ -324,7 +349,7 @@
     catch (err) { showStatus("Could not save media: " + err.message, "error"); }
   }
   async function deleteAsset(a) {
-    if (!window.confirm("Delete this " + a.kind + "? This cannot be undone.")) return;
+    if (!window.confirm('Delete the ' + a.kind + ' "' + (a.title || a.originalName || a.id) + '"? Any post using it as a cover will lose its image. This cannot be undone.')) return;
     try { await jsonReq("DELETE", "/api/assets/" + a.id); showStatus("Media deleted.", "success"); loadAssets(); }
     catch (err) { showStatus("Could not delete media: " + err.message, "error"); }
   }

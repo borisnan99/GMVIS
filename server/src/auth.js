@@ -12,6 +12,12 @@ const TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const SECRET = process.env.SESSION_SECRET || "dev-insecure-secret-change-me";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "admin";
 
+// Fail closed in production: the dev fallbacks above would otherwise put a
+// publicly guessable admin password ("admin") and a known HMAC key on the
+// live site if the secret were ever missing or empty.
+if (process.env.NODE_ENV === "production" && (!process.env.ADMIN_PASSWORD || !process.env.SESSION_SECRET)) {
+  throw new Error("[auth] ADMIN_PASSWORD and SESSION_SECRET must be set when NODE_ENV=production.");
+}
 if (!process.env.ADMIN_PASSWORD) {
   console.warn("[auth] ADMIN_PASSWORD is not set — using default 'admin'. Set it before deploying.");
 }
@@ -65,7 +71,10 @@ function parseCookies(header) {
     if (idx === -1) return;
     const k = part.slice(0, idx).trim();
     const v = part.slice(idx + 1).trim();
-    if (k) out[k] = decodeURIComponent(v);
+    if (!k) return;
+    // A malformed %-escape (from any other cookie on the domain) must not
+    // throw and turn every /api request into a 500.
+    try { out[k] = decodeURIComponent(v); } catch (e) { out[k] = v; }
   });
   return out;
 }

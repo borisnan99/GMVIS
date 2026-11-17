@@ -316,6 +316,8 @@ a.card:hover { transform: translateY(-5px); box-shadow: var(--shadow-lg); color:
 .err { color: #B3261E; font-weight: 700; font-size: .88rem; margin-top: 7px; display: none; }
 [data-contrast="high"] .err { color: #FF8A80; }
 .field [aria-invalid="true"] ~ .err { display: block; }
+/* Inline forms (newsletter) have no .field wrapper around the input. */
+form[data-validate] > [aria-invalid="true"] ~ .err { display: block; }
 fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; margin: 0 0 22px; }
 legend { font-family: var(--font-head); font-weight: 700; padding: 0 10px; font-size: 1.05rem; }
 .form-success { background: color-mix(in srgb, var(--purple-500) 10%, var(--paper)); border: 2px solid var(--purple-500); border-radius: var(--radius); padding: 24px; display: none; }

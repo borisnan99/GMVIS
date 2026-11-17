@@ -268,6 +268,11 @@
         });
         if (!ok) { if (firstBad) firstBad.focus(); return; }
 
+        /* A retry must not leave the previous attempt's error on screen
+           next to the new outcome. */
+        var prevErr = form.querySelector(".form-error");
+        if (prevErr) prevErr.removeAttribute("data-show");
+
         /* Loading state */
         var submitBtn = form.querySelector(".btn[type=submit]");
         var origText = submitBtn ? submitBtn.textContent : "";
@@ -284,7 +289,11 @@
           if (data.success) {
             var success = form.querySelector(".form-success");
             if (success) {
-              form.querySelectorAll(".field, fieldset, .btn[type=submit]").forEach(function (n) { n.style.display = "none"; });
+              /* Hide every visible control, not just .field wrappers: the
+                 newsletter form's email input sits directly in the form. */
+              Array.prototype.forEach.call(form.children, function (n) {
+                if (n !== success && !n.classList.contains("form-error")) n.style.display = "none";
+              });
               success.setAttribute("data-show", "true");
               success.setAttribute("tabindex", "-1");
               success.focus();
@@ -293,6 +302,8 @@
             resetBtn(submitBtn, origText);
             showErr(form);
           }
+          /* No success panel on this form: still release the button. */
+          if (data.success && !form.querySelector(".form-success")) resetBtn(submitBtn, origText);
         })
         .catch(function () { resetBtn(submitBtn, origText); showErr(form); });
       });

@@ -5,6 +5,7 @@ const PUBLIC_PAGES = [
   "/blog.html", "/gallery.html",
   "/get-involved.html", "/contact.html", "/complaints.html",
   "/safeguarding.html", "/constitution.html", "/404.html",
+  "/privacy.html", "/cookies.html", "/terms.html", "/sitemap.html",
 ];
 
 /* ============================================================

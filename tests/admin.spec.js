@@ -173,3 +173,15 @@ test.describe("Admin — media", () => {
     await expect(page.locator("#upload-file")).toHaveAttribute("aria-invalid", "true");
   });
 });
+
+test.describe("Admin — session expiry (audit 2026-11-16)", () => {
+  test("a 401 mid-session returns to sign-in with a clear message", async ({ page, context }) => {
+    await login(page);
+    await page.click("#new-post-btn");
+    await page.fill("#post-title", "Expired session post " + Date.now());
+    await context.clearCookies();
+    await page.click("#post-save");
+    await expect(page.locator("#login-view")).toBeVisible();
+    await expect(page.locator("#status")).toContainText(/session has expired/i);
+  });
+});

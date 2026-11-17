@@ -258,3 +258,27 @@ test.describe("Newsletter form", () => {
     await expect(page.locator(".form-error")).toHaveAttribute("role", "alert");
   });
 });
+
+test.describe("Newsletter form — states (audit 2026-11-16)", () => {
+  test.beforeEach(async ({ page }) => { await page.goto("/news.html"); });
+
+  test("invalid email shows the visible error message", async ({ page }) => {
+    await page.locator("#nl-email").fill("notanemail");
+    await page.locator('form[data-validate] button[type="submit"]').click();
+    await expect(page.locator("#nl-email-err")).toBeVisible();
+  });
+
+  test("success hides the email input and a retry clears the old error", async ({ page }) => {
+    let ok = false;
+    await page.route("https://api.web3forms.com/submit", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: ok }) }));
+    await page.locator("#nl-email").fill("subscriber@example.com");
+    await page.locator('form[data-validate] button[type="submit"]').click();
+    await expect(page.locator(".form-error")).toHaveAttribute("data-show", "true");
+    ok = true;
+    await page.locator('form[data-validate] button[type="submit"]').click();
+    await expect(page.locator(".form-success")).toHaveAttribute("data-show", "true");
+    await expect(page.locator(".form-error")).toBeHidden();
+    await expect(page.locator("#nl-email")).toBeHidden();
+  });
+});

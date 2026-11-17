@@ -100,3 +100,19 @@ test.describe("Public gallery (dynamic)", () => {
     await expect(page.locator("#gallery-grid")).toContainText(/nothing here yet/i);
   });
 });
+
+test.describe("Public blog — filters (audit 2026-11-16)", () => {
+  test("every admin category has a filter pill; filtering announces the count", async ({ page, request }) => {
+    await loginRequest(request);
+    const title = "Club filter post " + Date.now();
+    const r = await request.post("/api/posts", { data: { title, category: "Club", published: true } });
+    expect(r.status()).toBe(201);
+
+    await page.goto("/blog.html");
+    await page.waitForLoadState("networkidle");
+    await page.locator('[aria-label="Filter posts by category"] button', { hasText: /^Club$/ }).click();
+    await expect(page.locator("#blog-posts .card", { hasText: title })).toBeVisible();
+    await expect(page.locator('p[role="status"]')).toContainText(/^Club: \d+ posts?\.$/);
+    await expect(page.locator("#blog-posts")).not.toHaveAttribute("aria-live", /.*/);
+  });
+});

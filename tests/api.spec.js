@@ -164,3 +164,67 @@ test.describe("API — assets & media", () => {
     expect(videos.every((a) => a.kind === "video")).toBe(true);
   });
 });
+
+test.describe("API — hardening (audit 2026-11-16)", () => {
+  test("uploaded media is served with a sandboxed, script-free CSP", async ({ request }) => {
+    await request.post("/api/login", { data: { password: PASSWORD } });
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+    const up = await request.post("/api/assets", {
+      multipart: { file: { name: "x.svg", mimeType: "image/svg+xml", buffer: svg }, title: "csp-test-" + Date.now() },
+    });
+    expect(up.status()).toBe(201);
+    const asset = await up.json();
+    try {
+      const media = await request.get(asset.url);
+      const csp = media.headers()["content-security-policy"] || "";
+      expect(csp).toContain("sandbox");
+      expect(csp).toContain("default-src 'none'");
+    } finally {
+      await request.delete("/api/assets/" + asset.id);
+    }
+  });
+
+  test("public asset list omits the uploader's original file name", async ({ playwright, baseURL }) => {
+    const admin = await playwright.request.newContext({ baseURL });
+    await admin.post("/api/login", { data: { password: PASSWORD } });
+    const title = "private-name-" + Date.now();
+    const up = await admin.post("/api/assets", {
+      multipart: { file: { name: "Jane-Doe-at-clinic.png", mimeType: "image/png", buffer: PNG }, title },
+    });
+    const asset = await up.json();
+    expect(asset.originalName).toBe("Jane-Doe-at-clinic.png");
+    const anon = await playwright.request.newContext({ baseURL });
+    try {
+      const pub = (await (await anon.get("/api/assets")).json()).find((a) => a.id === asset.id);
+      expect(pub).toBeTruthy();
+      expect(pub.originalName).toBeUndefined();
+    } finally {
+      await admin.delete("/api/assets/" + asset.id);
+      await admin.dispose();
+      await anon.dispose();
+    }
+  });
+
+  test("an unknown cover image is a 400 JSON error, not a 500", async ({ request }) => {
+    await request.post("/api/login", { data: { password: PASSWORD } });
+    const r = await request.post("/api/posts", { data: { title: "Bad cover " + Date.now(), coverAssetId: 99999999 } });
+    expect(r.status()).toBe(400);
+    expect(await r.json()).toEqual({ error: "Cover image not found." });
+  });
+
+  test("a malformed JSON body gets a JSON error", async ({ request }) => {
+    await request.post("/api/login", { data: { password: PASSWORD } });
+    const r = await request.post("/api/posts", {
+      headers: { "Content-Type": "application/json" },
+      data: "{not json",
+    });
+    expect(r.status()).toBe(400);
+    expect(await r.json()).toEqual({ error: "Request body is not valid JSON." });
+  });
+
+  test("a malformed cookie does not break the session endpoint", async ({ request }) => {
+    const r = await request.get("/api/session", { headers: { Cookie: "other=%E0%A4%A; gmvis_admin=%" } });
+    expect(r.status()).toBe(200);
+    expect((await r.json()).authenticated).toBe(false);
+  });
+});

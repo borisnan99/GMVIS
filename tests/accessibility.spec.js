@@ -18,6 +18,7 @@ const PAGES = [
   { name: "Cookies",     path: "/cookies.html" },
   { name: "Terms",       path: "/terms.html" },
   { name: "Site map",    path: "/sitemap.html" },
+  { name: "404",         path: "/404.html" },
 ];
 
 for (const { name, path } of PAGES) {

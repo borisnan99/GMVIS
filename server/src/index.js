@@ -42,7 +42,9 @@ const storage = multer.diskStorage({
 });
 const upload = multer({
   storage: storage,
-  limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
+  // busboy only flags a file *larger* than fileSize, so a file of exactly
+  // 99 MB slipped through while the admin UI and tests treat it as too large.
+  limits: { fileSize: MAX_UPLOAD_BYTES - 1, files: 1 },
   fileFilter: function (req, file, cb) {
     if (kindForMime(file.mimetype)) return cb(null, true);
     cb(new Error("Unsupported file type. Allowed: images (jpg, png, webp, gif, avif, svg) and video (mp4, webm, ogg, mov)."));
@@ -52,23 +54,27 @@ const upload = multer({
 /* ---------- Serializers ---------- */
 function assetUrl(filename) { return "/media/" + filename; }
 
-function serializeAsset(row) {
+function serializeAsset(row, includePrivate) {
   if (!row) return null;
-  return {
+  const out = {
     id: row.id,
     kind: row.kind,
     url: assetUrl(row.filename),
     filename: row.filename,
-    originalName: row.original_name,
     mime: row.mime,
     size: row.size,
     title: row.title,
     caption: row.caption,
     createdAt: row.created_at,
   };
+  // The uploader's original file name (often a phone/camera name or a
+  // person's name) is admin-only metadata; the public gallery never uses it.
+  if (includePrivate !== false) out.originalName = row.original_name;
+  return out;
 }
 
 const coverStmt = db.prepare("SELECT filename FROM assets WHERE id = ?");
+const coverImageExistsStmt = db.prepare("SELECT id FROM assets WHERE id = ? AND kind = 'image'");
 function serializePost(row) {
   if (!row) return null;
   let coverUrl = null;
@@ -97,6 +103,16 @@ function str(v, max) {
   return String(v).slice(0, max == null ? 100000 : max).trim();
 }
 
+/* Cover ids reference assets(id) with foreign keys ON: an unknown id would
+   make SQLite throw and surface as a bare 500, and a video id would render a
+   broken <img>. Returns { id } or { error }. */
+function coverIdFrom(v) {
+  if (!v) return { id: null };
+  const id = parseInt(v, 10);
+  if (!id || !coverImageExistsStmt.get(id)) return { error: "Cover image not found." };
+  return { id: id };
+}
+
 /* ---------- App ---------- */
 const app = express();
 app.disable("x-powered-by");
@@ -123,6 +139,11 @@ const LOGIN_MAX = 10;
 
 function loginThrottled(ip) {
   const now = Date.now();
+  // Entries are only removed on a successful login, so drop expired windows
+  // before the map can grow without bound from many distinct client IPs.
+  if (loginAttempts.size > 1000) {
+    loginAttempts.forEach(function (r, k) { if (now - r.first > LOGIN_WINDOW_MS) loginAttempts.delete(k); });
+  }
   const rec = loginAttempts.get(ip);
   if (!rec || now - rec.first > LOGIN_WINDOW_MS) {
     loginAttempts.set(ip, { count: 1, first: now });
@@ -184,7 +205,9 @@ app.post("/api/posts", auth.requireAuth, function (req, res) {
   const title = str(b.title, 200);
   if (!title) return res.status(400).json({ error: "Title is required." });
   const now = new Date().toISOString();
-  const coverId = b.coverAssetId ? parseInt(b.coverAssetId, 10) || null : null;
+  const cover = coverIdFrom(b.coverAssetId);
+  if (cover.error) return res.status(400).json({ error: cover.error });
+  const coverId = cover.id;
   const info = insertPostStmt.run(
     title,
     str(b.category, 60) || "Member voices",
@@ -208,9 +231,12 @@ app.put("/api/posts/:id", auth.requireAuth, function (req, res) {
   const b = req.body || {};
   const title = b.title !== undefined ? str(b.title, 200) : existing.title;
   if (!title) return res.status(400).json({ error: "Title is required." });
-  const coverId = b.coverAssetId !== undefined
-    ? (b.coverAssetId ? parseInt(b.coverAssetId, 10) || null : null)
-    : existing.cover_asset_id;
+  let coverId = existing.cover_asset_id;
+  if (b.coverAssetId !== undefined) {
+    const cover = coverIdFrom(b.coverAssetId);
+    if (cover.error) return res.status(400).json({ error: cover.error });
+    coverId = cover.id;
+  }
   updatePostStmt.run(
     title,
     b.category !== undefined ? str(b.category, 60) || "Member voices" : existing.category,
@@ -243,7 +269,8 @@ app.get("/api/assets", function (req, res) {
   const rows = (kind === "image" || kind === "video")
     ? listAssetsByKindStmt.all(kind)
     : listAssetsStmt.all();
-  res.json(rows.map(serializeAsset));
+  const authed = auth.isAuthed(req);
+  res.json(rows.map(function (r) { return serializeAsset(r, authed); }));
 });
 
 const insertAssetStmt = db.prepare(`
@@ -320,6 +347,10 @@ app.use("/media", express.static(UPLOAD_DIR, {
   index: false,
   setHeaders: function (res) {
     res.setHeader("X-Content-Type-Options", "nosniff");
+    // Uploads may be SVG, which runs script when opened directly on this
+    // origin (where the admin cookie lives). A sandboxed, script-free CSP
+    // keeps <img>/<video> embedding working but neuters top-level viewing.
+    res.setHeader("Content-Security-Policy", "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox");
     // Uploaded files can be deleted. Revalidate cached copies before reuse so
     // browsers and the CDN observe deletion while unchanged files can use 304.
     res.setHeader("Cache-Control", "no-cache");
@@ -328,6 +359,20 @@ app.use("/media", express.static(UPLOAD_DIR, {
 
 /* ---- API 404 (so unknown /api paths don't fall through to static) ---- */
 app.use("/api", function (req, res) { res.status(404).json({ error: "Not found." }); });
+
+/* ---- API errors as JSON (malformed JSON bodies, unexpected DB errors) ----
+   Express's default handler answers with an HTML page, which the admin UI
+   cannot show; keep the { error } contract and never echo internals. */
+app.use("/api", function (err, req, res, next) {
+  if (res.headersSent) return next(err);
+  const status = err.status || err.statusCode || 500;
+  if (status >= 500) console.error("[api]", err);
+  res.status(status).json({
+    error: status === 400 && err.type === "entity.parse.failed"
+      ? "Request body is not valid JSON."
+      : status >= 500 ? "Something went wrong. Please try again." : (err.expose && err.message) || "Request failed.",
+  });
+});
 
 /* ---- Static site (Express is the production server — single image, no nginx) ---- */
 app.use(express.static(SITE_DIR, {
