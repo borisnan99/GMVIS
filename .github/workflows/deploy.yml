@@ -14,6 +14,8 @@ on:
         type: boolean
         default: true
 
+permissions: {}
+
 env:
   IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/gmvis-web
 
@@ -29,12 +31,13 @@ jobs:
       git_sha: ${{ steps.meta.outputs.git_sha }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -69,7 +72,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Build and push
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: server/Dockerfile
@@ -101,12 +104,12 @@ jobs:
     steps:
       # Pin the argocd CLI so a downstream release on the argoproj/argo-cd
       # `latest` channel cannot quietly change deploy semantics (flag
-      # rename, default flip) overnight. v3.4.2 is the version validated
+      # rename, default flip) overnight. v3.4.x is the line validated
       # by the bcewhub-app deploy pipeline this workflow mirrors. Bump
       # deliberately after smoke-testing in a workflow_dispatch run.
       - name: Install argocd CLI
         env:
-          ARGOCD_VERSION: v3.4.2
+          ARGOCD_VERSION: v3.4.16
         run: |
           curl --retry 5 --retry-delay 5 --retry-connrefused -fsSL \
             -o /tmp/argocd \
