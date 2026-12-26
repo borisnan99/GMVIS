@@ -1,4 +1,3 @@
-# Parallel Envoy Gateway staging (no ExternalDNS annotations until cutover).
 apiVersion: gateway.networking.k8s.io/v1
 kind: ListenerSet
 metadata:
@@ -6,6 +5,10 @@ metadata:
   labels:
     {{- include "gmvis.labels" . | nindent 4 }}
     app.kubernetes.io/component: web
+  {{- if and .Values.ingress.annotations (hasKey .Values.ingress.annotations "cert-manager.io/cluster-issuer") }}
+  annotations:
+    cert-manager.io/cluster-issuer: {{ index .Values.ingress.annotations "cert-manager.io/cluster-issuer" | quote }}
+  {{- end }}
 spec:
   parentRef:
     group: gateway.networking.k8s.io
@@ -34,6 +37,18 @@ metadata:
   labels:
     {{- include "gmvis.labels" . | nindent 4 }}
     app.kubernetes.io/component: web
+  {{- $dns := dict }}
+  {{- range $k := list "cloudflare.com/dns-enabled" "cloudflare.com/apex-dns" "external-dns.alpha.kubernetes.io/cloudflare-proxied" }}
+    {{- if and $.Values.ingress.annotations (hasKey $.Values.ingress.annotations $k) }}
+      {{- $_ := set $dns $k (index $.Values.ingress.annotations $k) }}
+    {{- end }}
+  {{- end }}
+  {{- with $dns }}
+  annotations:
+    {{- range $key, $value := . }}
+    {{ $key }}: {{ $value | quote }}
+    {{- end }}
+  {{- end }}
 spec:
   parentRefs:
     - group: gateway.networking.k8s.io
