@@ -4,3 +4,7 @@ description: Greater Manchester Vis — accessible community site + admin API (s
 type: application
 version: 0.1.0
 appVersion: "1.0.0"
+sources:
+  - https://github.com/borisnan99/GMVIS
+annotations:
+  org.opencontainers.image.source: https://github.com/borisnan99/GMVIS

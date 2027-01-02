@@ -7,12 +7,9 @@ metadata:
     app.kubernetes.io/component: web
   annotations:
     # This volume holds the SQLite database and every admin upload.
-    # Prune=false: an ArgoCD auto-prune must never delete it, even if the
-    # PVC is removed from the chart by mistake. Delete=false: it also
-    # survives a cascading `argocd app delete`. Note: a retained PVC shows
-    # the app as OutOfSync if the PVC is ever intentionally removed from
-    # the chart — that's the alarm working as intended.
-    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    # helm.sh/resource-policy: keep prevents Helm/Flux uninstall or
+    # prune from deleting the PVC, even if it is removed from the chart.
+    helm.sh/resource-policy: keep
 spec:
   accessModes:
     - ReadWriteOnce

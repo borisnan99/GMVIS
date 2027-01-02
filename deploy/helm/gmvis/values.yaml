@@ -2,16 +2,16 @@
 
 image:
   repository: ghcr.io/borisnan99/gmvis-web
-  # REQUIRED — no default on purpose. CI sets it at deploy time via
-  # `argocd app set -p image.tag=sha-<short>`; local renders must pass
-  # `--set image.tag=<something>`. The chart fails to render without it
-  # so a deploy can never silently ship a stale or floating tag.
+  # REQUIRED — no default on purpose. CI sets it when packaging the OCI Helm
+  # chart (after deep-merging values.yaml and values-prod.yaml); local renders
+  # must pass `--set image.tag=<something>`. The chart fails to render without
+  # it so a deploy can never silently ship a stale or floating tag.
   tag: ""
   pullPolicy: IfNotPresent
   pullSecretName: ghcr-pull
 
 # Informational only — no template consumes this. The actual namespace is set
-# by ArgoCD's --dest-namespace (see .github/workflows/deploy.yml).
+# by the Flux HelmRelease in cititech-tech/k8s-cluster (flux/apps/gmvis/).
 namespace: prod-gmvis
 
 web:
