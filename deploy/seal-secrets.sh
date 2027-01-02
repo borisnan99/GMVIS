@@ -2,8 +2,11 @@
 # deploy/seal-secrets.sh
 #
 # Wrap kubeseal with the cluster's public cert + the prod-gmvis namespace.
+# SealedSecrets for prod-gmvis live in cititech-tech/k8s-cluster under
+# flux/apps/gmvis/production/ (NOT in this Helm chart).
+#
 # Usage:
-#   cat plain-secret.yaml | deploy/seal-secrets.sh > deploy/helm/gmvis/templates/sealed-secrets/prod/app-secrets.yaml
+#   cat plain-secret.yaml | deploy/seal-secrets.sh > gmvis-app.sealedsecret.yaml
 #
 # The plain YAML on stdin must be a regular Kubernetes Secret manifest.
 # kubeseal is available from https://github.com/bitnami-labs/sealed-secrets/releases
@@ -25,31 +28,8 @@ if ! command -v kubeseal >/dev/null 2>&1; then
   exit 1
 fi
 
-# After kubeseal emits the SealedSecret, inject an ArgoCD sync-wave
-# annotation so the resource is applied (and the sealed-secrets controller
-# has time to decrypt it into a real Secret) before the Deployment that
-# reads it starts. The workload lives at wave 0, so -20 is safely ahead.
-
 kubeseal \
   --cert "$CERT_PATH" \
   --format yaml \
   --namespace "$NAMESPACE" \
-  --scope strict \
-| awk '
-    /^---$/ { injected = 0 }
-    !injected && /^metadata:$/ {
-      print
-      print "  annotations:"
-      print "    argocd.argoproj.io/sync-wave: \"-20\""
-      injected = 1
-      ever_injected = 1
-      next
-    }
-    { print }
-    END {
-      if (!ever_injected) {
-        print "error: no top-level metadata: found; sync-wave not injected" > "/dev/stderr"
-        exit 1
-      }
-    }
-  '
+  --scope strict

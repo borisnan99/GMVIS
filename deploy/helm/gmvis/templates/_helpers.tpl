@@ -17,6 +17,6 @@ app.kubernetes.io/component: web
 {{/* Full image reference. Fails fast if image.tag was not provided. */}}
 {{- define "gmvis.image" -}}
 {{- $repo := required "image.repository must be set" .Values.image.repository -}}
-{{- $tag := required "image.tag must be set — CI passes it via `argocd app set -p image.tag=sha-…`; for local renders add `--set image.tag=test`" .Values.image.tag -}}
+{{- $tag := required "image.tag must be set — CI bakes it into the packaged chart; for local renders add `--set image.tag=test`" .Values.image.tag -}}
 {{ $repo }}:{{ $tag }}
 {{- end -}}
